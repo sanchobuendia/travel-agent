@@ -1,0 +1,39 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+.ipynb_checkpoints/
+*.py[cod]
+*$py.class
+
+# Distribuição / pacotes
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Configurações de ambiente
+.env
+.venv
+env/
+venv/
+ENV/
+
+# Arquivos do editor
+.vscode/
+.idea/
+*.swp
+
+# Logs
+*.log
+
+# Arquivos JSON
+*.json
+ETP_Extrac.json
+
+# macOS
+.DS_Store
+.DS_Store?
+._*
+
+# ChromaDB
+chroma_db/
+chromadb/
