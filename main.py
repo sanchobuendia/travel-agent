@@ -17,12 +17,15 @@ from pydantic import BaseModel, Field
 from state import GraphState
 from utils.logger import get_logger
 from contextlib import asynccontextmanager
-from graph import compiled_graph, setup_checkpointer
+import graph
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await setup_checkpointer()
-    yield
+    await graph.setup_checkpointer()
+    try:
+        yield
+    finally:
+        await graph.shutdown_checkpointer()
 
 load_dotenv()
 logger = get_logger("API")
@@ -89,7 +92,7 @@ async def run_query(query: str, thread_id: str | None = None) -> dict:
     logger.info(f"{'═'*60}")
 
     try:
-        final_state = await compiled_graph.ainvoke(initial_state, config=config)
+        final_state = await graph.get_compiled_graph().ainvoke(initial_state, config=config)
 
         response = final_state.get("final_response", "Sem resposta gerada.")
         cache_hit = final_state.get("cache_hit", False)

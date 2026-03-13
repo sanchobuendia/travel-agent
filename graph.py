@@ -50,6 +50,7 @@ Arquitetura:
 """
 
 import os
+from contextlib import AbstractAsyncContextManager
 from dotenv import load_dotenv
 
 from langgraph.graph import StateGraph, START, END
@@ -67,6 +68,8 @@ from utils.logger import get_logger
 
 load_dotenv()
 logger = get_logger("Graph")
+compiled_graph = None
+_checkpointer_cm: AbstractAsyncContextManager[AsyncPostgresSaver] | None = None
 
 
 # ─────────────────────────────────────────────────────────────
@@ -234,13 +237,12 @@ def build_graph_with_checkpointer():
     db_uri = os.getenv("DB_PATH", "").strip()
 
     if db_uri:
-        logger.info("Usando AsyncPostgresSaver para persistência no PostgreSQL.")
-        checkpointer = AsyncPostgresSaver.from_conn_string(db_uri)
-    else:
-        logger.warning("DB_PATH não definida — usando MemorySaver (sem persistência).")
-        checkpointer = MemorySaver()
+        raise RuntimeError(
+            "Use setup_checkpointer() para inicializar o AsyncPostgresSaver antes de compilar o grafo."
+        )
 
-    return _build_graph(checkpointer)
+    logger.warning("DB_PATH não definida — usando MemorySaver (sem persistência).")
+    return _build_graph(MemorySaver())
 
 
 async def setup_checkpointer():
@@ -250,14 +252,38 @@ async def setup_checkpointer():
 
     Não faz nada se estiver usando MemorySaver.
     """
-    checkpointer = getattr(compiled_graph, "checkpointer", None)
+    global compiled_graph, _checkpointer_cm
 
-    if isinstance(checkpointer, AsyncPostgresSaver):
+    if compiled_graph is not None:
+        return compiled_graph
+
+    db_uri = os.getenv("DB_PATH", "").strip()
+
+    if db_uri:
+        logger.info("Usando AsyncPostgresSaver para persistência no PostgreSQL.")
+        _checkpointer_cm = AsyncPostgresSaver.from_conn_string(db_uri)
+        checkpointer = await _checkpointer_cm.__aenter__()
         await checkpointer.setup()
         logger.info("Tabelas do checkpointer criadas/verificadas no PostgreSQL.")
     else:
+        checkpointer = MemorySaver()
         logger.info("Checkpointer em memória detectado — nenhuma tabela para criar.")
 
+    compiled_graph = _build_graph(checkpointer)
+    return compiled_graph
 
-# Instância compilada para uso externo
-compiled_graph = build_graph_with_checkpointer()
+
+async def shutdown_checkpointer():
+    global compiled_graph, _checkpointer_cm
+
+    if _checkpointer_cm is not None:
+        await _checkpointer_cm.__aexit__(None, None, None)
+        _checkpointer_cm = None
+
+    compiled_graph = None
+
+
+def get_compiled_graph():
+    if compiled_graph is None:
+        raise RuntimeError("Graph not initialized. Call setup_checkpointer() first.")
+    return compiled_graph
